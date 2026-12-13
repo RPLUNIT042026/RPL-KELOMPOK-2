@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Admin · Canonian Camera</title>
+<style>
+  :root{--bg:#f8f4ee;--ink:#2a2724;--muted:#7a736b;--line:#e4ddd2;--card:#fff;--accent:#d9622b;--ok:#2f7d4f;--warn:#b7791f;--bad:#b83232}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+  header{background:var(--ink);color:#f8f4ee;display:flex;align-items:center;gap:16px;padding:14px 28px}
+  .logo{width:34px;height:34px;border-radius:50%;background:var(--accent);display:grid;place-items:center;font:italic 700 18px Georgia,serif}
+  header b{font-size:15px}header small{display:block;letter-spacing:.14em;font-size:10px;color:#b9b0a5;text-transform:uppercase}
+  header .sp{flex:1}
+  .badge{background:var(--accent);color:#fff;border-radius:99px;padding:2px 10px;font-size:11px;letter-spacing:.08em;text-transform:uppercase}
+  button{font:inherit;cursor:pointer;border:1px solid var(--line);background:#fff;border-radius:6px;padding:6px 12px}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  header button{background:transparent;color:#f8f4ee;border-color:#6b645c}
+  main{max-width:1100px;margin:0 auto;padding:24px 28px 60px}
+  nav{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:22px}
+  nav button{border:0;border-bottom:2px solid transparent;border-radius:0;background:none;padding:10px 16px;color:var(--muted)}
+  nav button.on{color:var(--ink);font-weight:600;border-color:var(--accent)}
+  h2{font:400 26px Georgia,serif;margin:0 0 16px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px}
+  .stat{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px}
+  .stat span{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.08em}
+  .stat strong{display:block;font:400 28px Georgia,serif;margin-top:4px}
+  table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+  th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);background:#faf7f2}
+  tr:last-child td{border-bottom:0}
+  .pill{display:inline-block;padding:2px 10px;border-radius:99px;font-size:12px;background:#eee;white-space:nowrap}
+  .diproses,.selesai{background:#e3f3e9;color:var(--ok)}.dikirim{background:#e6eefc;color:#2f5fb7}
+  .menunggu_pembayaran{background:#fbf0d9;color:var(--warn)}.pembayaran_gagal,.dibatalkan{background:#fbe4e4;color:var(--bad)}
+  input[type=number]{width:110px;padding:5px 8px;border:1px solid var(--line);border-radius:6px;font:inherit}
+  .row{display:flex;gap:8px;flex-wrap:wrap}.muted{color:var(--muted)}.tbl{overflow-x:auto}
+  #toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 18px;border-radius:8px;display:none}
+  select{padding:6px 8px;border:1px solid var(--line);border-radius:6px;font:inherit;margin-bottom:12px}
+</style>
+  <link rel="stylesheet" href="{{ url_for('static', filename='admin-theme.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='motion.css') }}">
+</head>
+<body>
+<header>
+  <div class="logo">C</div>
+  <div><b>canon<i>ian</i></b><small>Panel admin</small></div>
+  <span class="sp"></span>
+  <span class="badge">Admin</span>
+  <span>{{ user_name }}</span>
+  <button id="logout">Keluar</button>
+</header>
+<main>
+  <nav id="tabs">
+    <button data-tab="stats" class="on">Ringkasan</button>
+    <button data-tab="orders">Pesanan</button>
+    <button data-tab="products">Produk &amp; stok</button>
+    <button data-tab="customers">Pelanggan</button>
+    <button data-tab="twins">Digital twin</button>
+  </nav>
+  <section id="view"></section>
+</main>
+<div id="toast"></div>
+<script>
+let csrf = {{ csrf_token|tojson }};
+const view = document.getElementById("view");
+const rp = n => "Rp" + Number(n || 0).toLocaleString("id-ID");
+const label = s => (s || "").replaceAll("_", " ");
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, {
+    method: opts.method || "GET",
+    headers: {"Content-Type": "application/json", "X-CSRF-Token": csrf},
+    body: opts.body ? JSON.stringify(opts.body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401) location.href = "/";
+  if (!res.ok) throw new Error(data.error || "Terjadi kesalahan.");
+  return data;
+}
+function toast(msg) {
+  const t = document.getElementById("toast");
+  t.textContent = msg; t.style.display = "block";
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.style.display = "none", 2600);
+}
+// Bangun elemen dengan aman (tanpa innerHTML untuk data dari database).
+function el(tag, attrs = {}, ...kids) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") n.className = v;
+    else if (k.startsWith("on")) n.addEventListener(k.slice(2), v);
+    else n.setAttribute(k, v);
+  }
+  kids.flat().forEach(k => n.append(k instanceof Node ? k : document.createTextNode(k ?? "")));
+  return n;
+}
+const pill = s => el("span", {class: "pill " + s}, label(s));
+function table(heads, rows) {
+  return el("div", {class: "tbl"}, el("table", {},
+    el("thead", {}, el("tr", {}, heads.map(h => el("th", {}, h)))),
+    el("tbody", {}, rows.length ? rows : el("tr", {}, el("td", {colspan: heads.length, class: "muted"}, "Belum ada data.")))));
+}
+
+const tabs = {
+  async stats() {
+    const s = await api("/api/admin/stats");
+    const stat = (k, v) => el("div", {class: "stat"}, el("span", {}, k), el("strong", {}, v));
+    return el("div", {},
+      el("h2", {}, "Ringkasan toko"),
+      el("div", {class: "grid"},
+        stat("Pendapatan", rp(s.revenue)), stat("Pesanan dibayar", s.orders_paid),
+        stat("Total pesanan", s.orders_total), stat("Pelanggan", s.customers),
+        stat("Stok menipis (≤5)", s.low_stock)),
+      el("h2", {style: "margin-top:28px"}, "Pesanan per status"),
+      el("div", {class: "row"}, Object.entries(s.orders_by_status).map(([k, v]) => el("span", {}, pill(k), " ", v))));
+  },
+  async orders() {
+    const [{items, flow}] = [await api("/api/admin/orders")];
+    const rows = items.map(o => el("tr", {},
+      el("td", {}, o.id), 
+      el("td", {}, o.customer_name || "-", el("div", {class: "muted"}, o.customer_email || "")),
+      el("td", {}, o.items_summary || "-", el("div", {class: "muted"}, o.city + " · " + o.shipping)),
+      el("td", {}, rp(o.total), el("div", {class: "muted"}, o.payment_method || "belum dibayar")),
+      el("td", {}, pill(o.status)),
+      el("td", {}, el("div", {class: "row"}, (flow[o.status] || []).map(next =>
+        el("button", {class: next === "dibatalkan" ? "" : "primary", onclick: async () => {
+          if (next === "dibatalkan" && !confirm("Batalkan pesanan " + o.id + "?")) return;
+          try { await api(`/api/admin/orders/${o.id}/status`, {method: "PATCH", body: {status: next}}); toast("Status diubah: " + label(next)); show("orders"); }
+          catch (e) { toast(e.message); }
+        }}, "→ " + label(next)))))));
+    return el("div", {}, el("h2", {}, "Kelola pesanan"), table(["ID", "Pelanggan", "Item", "Total", "Status", "Aksi"], rows));
+  },
+  async products() {
+    const list = await api("/api/products");
+    const rows = list.map(p => {
+      const price = el("input", {type: "number", min: 0, value: p.price});
+      const stock = el("input", {type: "number", min: 0, value: p.stock});
+      return el("tr", {},
+        el("td", {}, p.name, el("div", {class: "muted"}, p.brand + " · " + p.category)),
+        el("td", {}, price), el("td", {}, stock),
+        el("td", {}, el("button", {class: "primary", onclick: async () => {
+          try { await api("/api/admin/products/" + p.id, {method: "PATCH", body: {price: price.value, stock: stock.value}}); toast(p.name + " diperbarui"); }
+          catch (e) { toast(e.message); }
+        }}, "Simpan")));
+    });
+    return el("div", {}, el("h2", {}, "Produk & stok"), table(["Produk", "Harga (Rp)", "Stok", ""], rows));
+  },
+  async twins() {
+    const {items} = await api("/api/admin/twins");
+    const rows = items.map(t => el("tr", {}, el("td", {}, t.name, el("div", {class: "muted"}, t.serial)), el("td", {}, t.owner),
+      el("td", {}, t.battery + "%"), el("td", {}, t.card_photos + "/" + t.card_capacity), el("td", {}, t.shutter_count),
+      el("td", {}, t.temperature + "°C"), el("td", {}, t.alerts.join(" ") || "Normal")));
+    return el("div", {}, el("h2", {}, "Pantauan digital twin"),
+      el("p", {class: "muted"}, "Unit terjual, data sensor simulasi. Klik tab ini lagi untuk memperbarui."),
+      table(["Kamera", "Pemilik", "Baterai", "Memori", "Jepretan", "Suhu", "Status"], rows));
+  },
+  async customers() {
+    const {items} = await api("/api/admin/customers");
+    const rows = items.map(c => el("tr", {}, el("td", {}, c.name), el("td", {}, c.email), el("td", {}, c.order_count), el("td", {}, rp(c.total_spent))));
+    return el("div", {}, el("h2", {}, "Pelanggan"), table(["Nama", "Email", "Pesanan", "Total belanja"], rows));
+  },
+};
+async function show(name) {
+  document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === name));
+  view.replaceChildren(el("p", {class: "muted"}, "Memuat…"));
+  try { view.replaceChildren(await tabs[name]()); }
+  catch (e) { view.replaceChildren(el("p", {}, e.message)); }
+}
+document.getElementById("tabs").addEventListener("click", e => e.target.dataset.tab && show(e.target.dataset.tab));
+document.getElementById("logout").addEventListener("click", async () => {
+  await api("/api/auth/logout", {method: "POST"}).catch(() => {});
+  location.href = "/";
+});
+show("stats");
+</script>
+</body>
+</html>
