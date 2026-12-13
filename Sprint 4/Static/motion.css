@@ -1,0 +1,8 @@
+/* Animasi pindah halaman (toko, login, admin) */
+body > main, body > header, #shop-app { animation: fade-in .5s ease backwards; }
+@keyframes fade-in { from { opacity: 0; } }
+.page-view:not(.hidden), #view > * { animation: page-in .5s cubic-bezier(.2,.8,.2,1) backwards; }
+@keyframes page-in { from { opacity: 0; transform: translateY(28px); } }
+@media (prefers-reduced-motion: reduce) {
+  body > main, body > header, #shop-app, .page-view:not(.hidden), #view > * { animation: none !important; }
+}
